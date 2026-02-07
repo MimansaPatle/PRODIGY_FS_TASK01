@@ -1,24 +1,19 @@
 import { useState, useEffect } from 'react';
-import { X, Shield, Copy, Check, Smartphone, Key } from 'lucide-react';
+import { X, Shield, Mail, Check } from 'lucide-react';
 import axios from 'axios';
 
 const TwoFactorModal = ({ isOpen, onClose, onSuccess, is2FAEnabled }) => {
-  const [step, setStep] = useState(1); // 1: Setup, 2: Verify, 3: Disable
-  const [qrCode, setQrCode] = useState('');
-  const [secret, setSecret] = useState('');
-  const [verificationCode, setVerificationCode] = useState('');
+  const [step, setStep] = useState(1); // 1: Setup, 2: Disable
   const [disablePassword, setDisablePassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       if (is2FAEnabled) {
-        setStep(3); // Go to disable step
+        setStep(2); // Go to disable step
       } else {
         setStep(1); // Go to setup step
-        setup2FA();
       }
     }
   }, [isOpen, is2FAEnabled]);
@@ -28,27 +23,11 @@ const TwoFactorModal = ({ isOpen, onClose, onSuccess, is2FAEnabled }) => {
     setError('');
     try {
       const response = await axios.post('/api/auth/setup-2fa/');
-      setQrCode(response.data.qr_code);
-      setSecret(response.data.secret);
-    } catch (error) {
-      setError(error.response?.data?.error || 'Failed to setup 2FA');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const verify2FA = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      await axios.post('/api/auth/verify-2fa-setup/', {
-        code: verificationCode
-      });
-      onSuccess('2FA has been successfully enabled!');
+      onSuccess(response.data.message || '2FA has been successfully enabled!');
       onClose();
       resetModal();
     } catch (error) {
-      setError(error.response?.data?.error || 'Failed to verify 2FA code');
+      setError(error.response?.data?.error || 'Failed to setup 2FA');
     } finally {
       setLoading(false);
     }
@@ -71,20 +50,10 @@ const TwoFactorModal = ({ isOpen, onClose, onSuccess, is2FAEnabled }) => {
     }
   };
 
-  const copySecret = () => {
-    navigator.clipboard.writeText(secret);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
   const resetModal = () => {
     setStep(1);
-    setQrCode('');
-    setSecret('');
-    setVerificationCode('');
     setDisablePassword('');
     setError('');
-    setCopied(false);
   };
 
   const handleClose = () => {
@@ -146,143 +115,68 @@ const TwoFactorModal = ({ isOpen, onClose, onSuccess, is2FAEnabled }) => {
           </div>
         )}
 
-        {/* Step 1: Setup 2FA */}
+        {/* Step 1: Setup Email OTP 2FA */}
         {step === 1 && !is2FAEnabled && (
           <div>
             <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-              <Smartphone size={48} style={{ color: 'var(--custom-blue)', marginBottom: '16px' }} />
-              <h3 style={{ margin: '0 0 12px 0', color: 'var(--text-dark)' }}>Scan QR Code</h3>
+              <Mail size={48} style={{ color: 'var(--custom-blue)', marginBottom: '16px' }} />
+              <h3 style={{ margin: '0 0 12px 0', color: 'var(--text-dark)' }}>Email-Based Verification</h3>
               <p style={{ color: 'var(--medium-gray)', margin: 0 }}>
-                Use your authenticator app (Google Authenticator, Authy, etc.) to scan this QR code
+                When you log in, we'll send a 6-digit verification code to your email address
               </p>
             </div>
 
-            {loading ? (
-              <div style={{ textAlign: 'center', padding: '40px' }}>
-                <div>Loading QR code...</div>
-              </div>
-            ) : qrCode && (
-              <div>
-                <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-                  <img 
-                    src={qrCode} 
-                    alt="2FA QR Code" 
-                    style={{ 
-                      maxWidth: '200px', 
-                      height: 'auto',
-                      border: '2px solid var(--border-light)',
-                      borderRadius: '8px'
-                    }} 
-                  />
-                </div>
-
-                <div style={{ 
-                  backgroundColor: 'var(--background-light)', 
-                  padding: '16px', 
-                  borderRadius: '8px', 
-                  marginBottom: '24px' 
-                }}>
-                  <h4 style={{ margin: '0 0 12px 0', display: 'flex', alignItems: 'center' }}>
-                    <Key size={18} style={{ marginRight: '8px' }} />
-                    Manual Entry Key
-                  </h4>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <code style={{ 
-                      flex: 1, 
-                      padding: '8px 12px', 
-                      backgroundColor: 'white', 
-                      border: '1px solid var(--border-light)', 
-                      borderRadius: '4px',
-                      fontSize: '14px',
-                      wordBreak: 'break-all'
-                    }}>
-                      {secret}
-                    </code>
-                    <button
-                      onClick={copySecret}
-                      className="btn btn-sm btn-secondary"
-                      style={{ minWidth: '80px' }}
-                    >
-                      {copied ? <Check size={16} /> : <Copy size={16} />}
-                      {copied ? 'Copied!' : 'Copy'}
-                    </button>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-                  <button
-                    onClick={handleClose}
-                    className="btn btn-secondary"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={() => setStep(2)}
-                    className="btn btn-primary"
-                  >
-                    I've Added the Account
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Step 2: Verify 2FA */}
-        {step === 2 && (
-          <div>
-            <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-              <Shield size={48} style={{ color: 'var(--success-green)', marginBottom: '16px' }} />
-              <h3 style={{ margin: '0 0 12px 0', color: 'var(--text-dark)' }}>Verify Setup</h3>
-              <p style={{ color: 'var(--medium-gray)', margin: 0 }}>
-                Enter the 6-digit code from your authenticator app to complete setup
-              </p>
+            <div style={{ 
+              backgroundColor: 'var(--background-light)', 
+              padding: '20px', 
+              borderRadius: '8px', 
+              marginBottom: '24px' 
+            }}>
+              <h4 style={{ margin: '0 0 12px 0', display: 'flex', alignItems: 'center' }}>
+                <Check size={18} style={{ marginRight: '8px', color: 'var(--success-green)' }} />
+                How it works:
+              </h4>
+              <ul style={{ margin: 0, paddingLeft: '20px', color: 'var(--medium-gray)' }}>
+                <li style={{ marginBottom: '8px' }}>Enter your email and password to log in</li>
+                <li style={{ marginBottom: '8px' }}>Receive a 6-digit code via email</li>
+                <li style={{ marginBottom: '8px' }}>Enter the code to complete login</li>
+                <li>Code expires after 5 minutes</li>
+              </ul>
             </div>
 
-            <div style={{ marginBottom: '24px' }}>
-              <label style={{ display: 'block', marginBottom: '8px', fontWeight: '600', color: 'var(--text-dark)' }}>
-                Verification Code
-              </label>
-              <input
-                type="text"
-                value={verificationCode}
-                onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="000000"
-                style={{
-                  width: '100%',
-                  padding: '12px',
-                  border: '2px solid var(--border-light)',
-                  borderRadius: '8px',
-                  fontSize: '18px',
-                  textAlign: 'center',
-                  letterSpacing: '4px',
-                  boxSizing: 'border-box'
-                }}
-                maxLength={6}
-              />
+            <div style={{ 
+              backgroundColor: 'var(--success-light)', 
+              padding: '16px', 
+              borderRadius: '8px', 
+              marginBottom: '24px',
+              border: '1px solid var(--success-green)'
+            }}>
+              <p style={{ margin: 0, color: 'var(--success-green)', fontSize: '14px' }}>
+                <strong>✓ Benefits:</strong> No app installation required, works on any device, simple and secure
+              </p>
             </div>
 
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
               <button
-                onClick={() => setStep(1)}
+                onClick={handleClose}
                 className="btn btn-secondary"
                 disabled={loading}
               >
-                Back
+                Cancel
               </button>
               <button
-                onClick={verify2FA}
+                onClick={setup2FA}
                 className="btn btn-primary"
-                disabled={loading || verificationCode.length !== 6}
+                disabled={loading}
               >
-                {loading ? 'Verifying...' : 'Enable 2FA'}
+                {loading ? 'Enabling...' : 'Enable Email 2FA'}
               </button>
             </div>
           </div>
         )}
 
-        {/* Step 3: Disable 2FA */}
-        {step === 3 && is2FAEnabled && (
+        {/* Step 2: Disable 2FA */}
+        {step === 2 && is2FAEnabled && (
           <div>
             <div style={{ textAlign: 'center', marginBottom: '24px' }}>
               <Shield size={48} style={{ color: 'var(--error-red)', marginBottom: '16px' }} />

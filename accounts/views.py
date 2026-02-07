@@ -65,7 +65,7 @@ class RegisterView(generics.CreateAPIView):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def login_view(request):
-    """Clean login view with audit logging"""
+    """Clean login view with audit logging and email OTP"""
     serializer = CustomTokenObtainPairSerializer(data=request.data)
     
     # Get IP and user agent for logging
@@ -76,6 +76,40 @@ def login_view(request):
         # Get user and create tokens
         user = serializer.user
         refresh = RefreshToken.for_user(user)
+        
+        # Check if 2FA is enabled
+        if user.otp_secret:
+            # Generate 6-digit OTP
+            otp_code = ''.join([str(secrets.randbelow(10)) for _ in range(6)])
+            
+            # Store OTP in cache for 5 minutes
+            cache_key = f"email_otp_{user.id}"
+            cache.set(cache_key, otp_code, timeout=300)  # 5 minutes
+            
+            # Send OTP via email
+            try:
+                email_service.send_otp_email(user, otp_code)
+            except Exception as e:
+                logger.error(f"Failed to send OTP email to {user.email}: {e}")
+                return Response({
+                    'error': 'Failed to send verification code. Please try again.'
+                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            
+            # Return response indicating 2FA is required
+            return Response({
+                'requires_2fa': True,
+                'message': 'Verification code sent to your email',
+                'access': str(refresh.access_token),
+                'refresh': str(refresh),
+                'user': {
+                    'id': user.id,
+                    'email': user.email,
+                    'username': user.username,
+                    'role': user.role,
+                    'is_verified': user.is_verified,
+                    'has_2fa': True,
+                }
+            })
         
         # Update last login info
         user.last_login = timezone.now()
@@ -636,7 +670,7 @@ def change_password(request):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def setup_2fa(request):
-    """Setup 2FA for user"""
+    """Setup Email OTP 2FA for user"""
     user = request.user
     
     if user.otp_secret:
@@ -644,40 +678,28 @@ def setup_2fa(request):
             'error': '2FA is already enabled for this account'
         }, status=status.HTTP_400_BAD_REQUEST)
     
-    # Generate secret key
-    secret = pyotp.random_base32()
+    # Generate a simple flag to indicate 2FA is enabled (no secret needed for email OTP)
+    user.otp_secret = 'EMAIL_OTP_ENABLED'
+    user.save(update_fields=['otp_secret'])
     
-    # Create TOTP object
-    totp = pyotp.TOTP(secret)
-    
-    # Generate QR code
-    provisioning_uri = totp.provisioning_uri(
-        name=user.email,
-        issuer_name="Prodigy Auth"
+    # Log 2FA enabled
+    log_audit_event(
+        action='2fa_enable',
+        user=user,
+        request=request,
+        details={'method': 'email_otp'}
     )
     
-    # Create QR code image
-    qr = qrcode.QRCode(version=1, box_size=10, border=5)
-    qr.add_data(provisioning_uri)
-    qr.make(fit=True)
-    
-    img = qr.make_image(fill_color="black", back_color="white")
-    
-    # Convert to base64
-    buffer = io.BytesIO()
-    img.save(buffer, format='PNG')
-    buffer.seek(0)
-    qr_code_base64 = base64.b64encode(buffer.getvalue()).decode()
-    
-    # Temporarily store secret using cache (will be saved after verification)
-    cache_key = f"temp_2fa_secret_{user.id}"
-    cache.set(cache_key, secret, timeout=300)  # 5 minutes timeout
+    # Send email notification
+    try:
+        email_service.send_2fa_enabled_notification(user)
+    except Exception as e:
+        logger.error(f"Failed to send 2FA notification to {user.email}: {e}")
     
     return Response({
-        'secret': secret,
-        'qr_code': f"data:image/png;base64,{qr_code_base64}",
-        'manual_entry_key': secret,
-        'message': 'Scan the QR code with your authenticator app, then verify with a code to enable 2FA'
+        'message': '2FA has been successfully enabled for your account',
+        'method': 'email_otp',
+        'description': 'You will receive a verification code via email when logging in'
     })
 
 @api_view(['POST'])
@@ -883,19 +905,19 @@ def get_2fa_status(request):
     user = request.user
     return Response({
         'is_2fa_enabled': bool(user.otp_secret),
-        'has_2fa_secret': bool(user.otp_secret)
+        'has_2fa_secret': bool(user.otp_secret),
+        'method': 'email_otp' if user.otp_secret else None
     })
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def verify_2fa_login(request):
-    """Verify 2FA code during login process"""
+    """Verify Email OTP code during login process"""
     user = request.user
     verification_code = request.data.get('code')
-    backup_code = request.data.get('backup_code')
     
-    if not verification_code and not backup_code:
+    if not verification_code:
         return Response({
-            'error': 'Verification code or backup code is required'
+            'error': 'Verification code is required'
         }, status=status.HTTP_400_BAD_REQUEST)
     
     if not user.otp_secret:
@@ -903,68 +925,43 @@ def verify_2fa_login(request):
             'error': '2FA is not enabled for this account'
         }, status=status.HTTP_400_BAD_REQUEST)
     
-    # Try backup code first if provided
-    if backup_code:
-        backup_code = backup_code.upper().strip()
-        try:
-            backup_code_obj = TwoFactorBackupCode.objects.get(
-                user=user,
-                code=backup_code,
-                used=False
-            )
-            
-            # Mark as used
-            backup_code_obj.mark_as_used()
-            
-            # Log backup code usage
-            log_audit_event(
-                action='2fa_backup_used',
-                user=user,
-                request=request,
-                details={'backup_code': backup_code}
-            )
-            
-            return Response({
-                'message': '2FA verification successful using backup code',
-                'verified': True
-            })
-            
-        except TwoFactorBackupCode.DoesNotExist:
-            return Response({
-                'error': 'Invalid or already used backup code'
-            }, status=status.HTTP_400_BAD_REQUEST)
+    # Get OTP from cache
+    cache_key = f"email_otp_{user.id}"
+    stored_otp = cache.get(cache_key)
     
-    # Verify TOTP code
-    if verification_code:
-        totp = pyotp.TOTP(user.otp_secret)
-        if not totp.verify(verification_code, valid_window=1):
-            # Log failed 2FA attempt
-            log_security_event(
-                action='2fa_failed',
-                user=user,
-                request=request,
-                details={'attempted_code': verification_code}
-            )
-            
-            return Response({
-                'error': 'Invalid verification code'
-            }, status=status.HTTP_400_BAD_REQUEST)
-        
-        # Log successful 2FA
-        log_audit_event(
-            action='2fa_verified',
+    if not stored_otp:
+        return Response({
+            'error': 'OTP has expired or not found. Please request a new code.'
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    # Verify the code
+    if verification_code.strip() != stored_otp:
+        # Log failed 2FA attempt
+        log_security_event(
+            action='2fa_failed',
             user=user,
-            request=request
+            request=request,
+            details={'attempted_code': verification_code}
         )
         
         return Response({
-            'message': '2FA verification successful',
-            'verified': True
-        })
+            'error': 'Invalid verification code'
+        }, status=status.HTTP_400_BAD_REQUEST)
+    
+    # Clear the OTP from cache after successful verification
+    cache.delete(cache_key)
+    
+    # Log successful 2FA
+    log_audit_event(
+        action='2fa_verified',
+        user=user,
+        request=request
+    )
     
     return Response({
-        'error': 'Invalid verification method'
-    }, status=status.HTTP_400_BAD_REQUEST)
+        'message': '2FA verification successful',
+        'verified': True
+    })
 # Forgot Password Views
 
 @api_view(['POST'])

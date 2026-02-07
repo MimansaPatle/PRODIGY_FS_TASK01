@@ -1,3 +1,5 @@
+# PRODIGY_FS_TASK01
+
 # 🔐 Prodigy Auth - Enterprise Authentication System
 
 A complete, production-ready authentication system built with Django REST Framework and React, featuring enterprise-grade security, JWT authentication, 2FA, comprehensive audit logging, and premium corporate UI design.

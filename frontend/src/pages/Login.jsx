@@ -32,7 +32,15 @@ const Login = () => {
     const result = await login(formData.email, formData.password);
     
     if (result.success) {
-      navigate('/2fa-verification');
+      if (result.requires_2fa) {
+        // Show success message that OTP was sent
+        setSuccessMessage(result.message || 'Verification code sent to your email');
+        // Navigate to 2FA verification page
+        navigate('/2fa-verification');
+      } else {
+        // No 2FA required, go directly to dashboard
+        navigate('/dashboard');
+      }
     } else {
       setError(result.error);
     }

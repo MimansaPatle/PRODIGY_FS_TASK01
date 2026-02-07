@@ -93,13 +93,18 @@ const TwoFactorVerification = () => {
       <div style={{ maxWidth: '500px', margin: '0 auto' }}>
         <div style={{ textAlign: 'center', marginBottom: '32px' }}>
           <Shield size={64} style={{ color: 'var(--custom-blue)', marginBottom: '16px' }} />
-          <h1>Two-Factor Authentication</h1>
+          <h1>Email Verification</h1>
           <p style={{ color: 'var(--medium-gray)', fontSize: '16px' }}>
             {is2FAEnabled 
-              ? 'Enter the 6-digit code from your authenticator app to continue'
+              ? 'Enter the 6-digit verification code sent to your email'
               : 'Enhance your account security by setting up two-factor authentication'
             }
           </p>
+          {is2FAEnabled && (
+            <p style={{ color: 'var(--custom-blue)', fontSize: '14px', marginTop: '8px' }}>
+              Check your email inbox for the verification code
+            </p>
+          )}
         </div>
 
         {successMessage && (

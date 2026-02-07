@@ -918,6 +918,119 @@ class ProdigyEmailService:
             logger.error(f"Failed to send temporary password email to {user.email}: {e}")
             return False
     
+    def send_otp_email(self, user, otp_code):
+        """Send OTP code via email for 2FA"""
+        try:
+            subject = 'Your Login Verification Code - Prodigy Auth'
+            
+            html_content = self._create_otp_email_html(user, otp_code)
+            text_content = self._create_otp_email_text(user, otp_code)
+            
+            msg = EmailMultiAlternatives(
+                subject=subject,
+                body=text_content,
+                from_email=self.from_email,
+                to=[user.email]
+            )
+            msg.attach_alternative(html_content, "text/html")
+            msg.send()
+            
+            logger.info(f"OTP email sent to {user.email}")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Failed to send OTP email to {user.email}: {e}")
+            return False
+    
+    def _create_otp_email_html(self, user, otp_code):
+        """Create OTP email HTML"""
+        return f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <meta charset="utf-8">
+            <title>Your Verification Code</title>
+        </head>
+        <body style="font-family: 'Segoe UI', sans-serif; background: #f5f5f5; margin: 0; padding: 20px;">
+            <div style="max-width: 600px; margin: 0 auto; background: white; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.1);">
+                <div style="background: linear-gradient(135deg, #4979fe 0%, #f7931e 100%); padding: 40px 20px; text-align: center;">
+                    <h1 style="color: white; margin: 0; font-size: 28px;">🔐 Verification Code</h1>
+                </div>
+                <div style="padding: 40px 30px;">
+                    <h2 style="color: #333; margin-bottom: 20px;">Hello {user.username}!</h2>
+                    <p style="color: #666; line-height: 1.6; font-size: 16px;">
+                        You're attempting to log in to your Prodigy Auth account. Use the verification code below to complete your login:
+                    </p>
+                    
+                    <div style="background: linear-gradient(135deg, #4979fe 0%, #6366f1 100%); padding: 30px; border-radius: 12px; margin: 30px 0; text-align: center; box-shadow: 0 4px 12px rgba(73, 121, 254, 0.3);">
+                        <div style="font-size: 16px; color: rgba(255,255,255,0.9); margin-bottom: 15px; font-weight: 600;">
+                            YOUR VERIFICATION CODE
+                        </div>
+                        <div style="font-size: 48px; font-weight: bold; color: white; font-family: 'Courier New', monospace; letter-spacing: 8px; background: rgba(255,255,255,0.1); padding: 20px; border-radius: 8px; margin: 10px 0;">
+                            {otp_code}
+                        </div>
+                        <div style="color: rgba(255,255,255,0.8); font-size: 14px; margin-top: 15px;">
+                            Valid for 5 minutes
+                        </div>
+                    </div>
+                    
+                    <div style="background: #fef3c7; padding: 20px; border-radius: 8px; margin: 25px 0; border-left: 4px solid #f59e0b;">
+                        <p style="color: #92400e; font-size: 14px; margin: 0;">
+                            <strong>⚠️ Security Tips:</strong><br>
+                            • Never share this code with anyone<br>
+                            • Prodigy Auth will never ask for this code via phone or email<br>
+                            • If you didn't request this code, someone may be trying to access your account
+                        </p>
+                    </div>
+                    
+                    <div style="background: #f8f9fa; padding: 20px; border-radius: 8px; margin: 25px 0; text-align: center;">
+                        <p style="color: #666; font-size: 14px; margin: 0;">
+                            <strong>Didn't request this code?</strong><br>
+                            If you didn't try to log in, please secure your account immediately by changing your password.
+                        </p>
+                    </div>
+                </div>
+                
+                <div style="background: #f8f9fa; padding: 30px; text-align: center; border-top: 1px solid #e9ecef;">
+                    <p style="color: #666; font-size: 14px; margin: 0 0 10px 0;">
+                        This email was sent by <strong>Prodigy Auth System</strong>
+                    </p>
+                    <p style="color: #999; font-size: 12px; margin: 0;">
+                        Time: {timezone.now().strftime('%B %d, %Y at %I:%M %p')}
+                    </p>
+                </div>
+            </div>
+        </body>
+        </html>
+        """
+    
+    def _create_otp_email_text(self, user, otp_code):
+        """Create OTP email text"""
+        return f"""
+        Verification Code - Prodigy Auth
+        
+        Hello {user.username},
+        
+        You're attempting to log in to your Prodigy Auth account.
+        
+        YOUR VERIFICATION CODE: {otp_code}
+        
+        This code is valid for 5 minutes.
+        
+        SECURITY TIPS:
+        • Never share this code with anyone
+        • Prodigy Auth will never ask for this code via phone or email
+        • If you didn't request this code, someone may be trying to access your account
+        
+        Didn't request this code?
+        If you didn't try to log in, please secure your account immediately by changing your password.
+        
+        Time: {timezone.now().strftime('%B %d, %Y at %I:%M %p')}
+        
+        ---
+        Prodigy Auth System
+        """
+    
     def _create_temporary_password_html(self, user, temp_password):
         """Create temporary password email HTML"""
         return f"""

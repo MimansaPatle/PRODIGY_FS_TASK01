@@ -121,14 +121,20 @@ export const AuthProvider = ({ children }) => {
       const response = await axios.post('/api/auth/login/', { email, password });
       console.log('Login response:', response.data);
       
-      const { access, refresh, user: userData } = response.data;
+      const { access, refresh, user: userData, requires_2fa } = response.data;
       
       localStorage.setItem('access', access);
       localStorage.setItem('refresh', refresh);
       axios.defaults.headers.common['Authorization'] = `Bearer ${access}`;
       
       setUser(userData);
-      return { success: true };
+      
+      // Return whether 2FA is required
+      return { 
+        success: true, 
+        requires_2fa: requires_2fa || false,
+        message: response.data.message 
+      };
     } catch (error) {
       console.error('Login error:', error);
       console.error('Error response:', error.response?.data);
